@@ -9,6 +9,10 @@ on:
 env:
   NODE_ENV: development
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   lint-css:
     name: Lint CSS scoping
@@ -148,7 +152,6 @@ jobs:
   preview-regen:
     name: Canvas fill + previews
     runs-on: ubuntu-latest
-    needs: lint-css
     steps:
       - name: Checkout
         uses: actions/checkout@v7

@@ -145,10 +145,54 @@ jobs:
       - name: Test the component format (named injection cases)
         run: npm run test:components
 
+  theme-shards:
+    name: Theme conformance shard ${{ matrix.shard }}/8
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Check theme conformance (shard)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          ONLY=""
+          if [ "$EVENT_NAME" = "pull_request" ] && git diff --name-only HEAD^1 HEAD > /tmp/changed.txt; then
+            if [ -s /tmp/changed.txt ] && ! grep -qvE '^templates/[^/]+/' /tmp/changed.txt; then
+              ONLY="$(cut -d/ -f2 /tmp/changed.txt | sort -u | while read -r id; do [ -f "templates/$id/config.yaml" ] && echo "$id"; done | paste -sd, -)"
+            fi
+          fi
+          if [ -n "$ONLY" ]; then
+            echo "pull request touches only templates/{$ONLY}: theme conformance runs for these"
+            npm run check:theme -- --shard "$SHARD/8" --only "$ONLY"
+          else
+            npm run check:theme -- --shard "$SHARD/8"
+          fi
+
   preview-regen:
     name: Canvas fill + previews
     runs-on: ubuntu-latest
-    needs: lint-css
+    needs: [lint-css, theme-shards]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -180,7 +224,11 @@ jobs:
       # that leaves tokens undefined so every template falls back to the
       # DevFellowship literal and the deck renders in the wrong brand.
       - name: Check theme conformance (every template × every theme)
-        run: npm run check:theme
+        env:
+          SHARDS_RESULT: ${{ needs.theme-shards.result }}
+        run: |
+          echo "theme-shards result: $SHARDS_RESULT"
+          [ "$SHARDS_RESULT" = "success" ]
 
       # Every overlay component × every theme, on a transparent page: mount,
       # box, theme tokens, brand fonts, and a hostile slot value that must show

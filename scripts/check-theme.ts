@@ -399,6 +399,29 @@ async function main(): Promise<void> {
   const onlyTheme = themeFlagIdx !== -1 ? process.argv[themeFlagIdx + 1] : null;
 
   const registry = readRegistry();
+  const shardIdx = process.argv.indexOf("--shard");
+  const shardSpec = shardIdx !== -1 ? process.argv[shardIdx + 1] : null;
+  const onlyIdx = process.argv.indexOf("--only");
+  const onlyIds = onlyIdx !== -1 ? process.argv[onlyIdx + 1].split(",").filter(Boolean) : null;
+  let selectedTemplates = [...registry.templates].sort((a, b) => (a.id < b.id ? -1 : 1));
+  if (onlyIds) {
+    const unknown = onlyIds.filter((id) => !selectedTemplates.some((t) => t.id === id));
+    if (unknown.length) {
+      console.error(`--only names no template in registry.json: ${unknown.join(", ")}`);
+      process.exit(1);
+    }
+    selectedTemplates = selectedTemplates.filter((t) => onlyIds.includes(t.id));
+  }
+  if (shardSpec) {
+    const m = /^(\d+)\/(\d+)$/.exec(shardSpec);
+    if (!m || Number(m[1]) < 1 || Number(m[1]) > Number(m[2])) {
+      console.error(`--shard must be i/N with 1 <= i <= N, got ${shardSpec}`);
+      process.exit(1);
+    }
+    const i = Number(m[1]) - 1;
+    const n = Number(m[2]);
+    selectedTemplates = selectedTemplates.filter((_, k) => k % n === i);
+  }
   const allThemes = readThemes();
   const themes = onlyTheme ? allThemes.filter((t) => t.id === onlyTheme) : allThemes;
   if (themes.length === 0) {
@@ -555,7 +578,7 @@ async function main(): Promise<void> {
       );
     }
 
-    for (const { id } of registry.templates) {
+    for (const { id } of selectedTemplates) {
       for (const canvas of canvasesOf(id)) {
         const page = await browser.newPage();
         await page.setViewportSize(CANVAS[canvas]);
@@ -793,7 +816,7 @@ async function main(): Promise<void> {
 
   const failed = findings.filter((f) => f.violations.length > 0);
   const summary =
-    `${findings.length} renders — ${registry.templates.length} templates × ` +
+    `${findings.length} renders — ${selectedTemplates.length} templates × ` +
     `${themes.length} theme(s) × the canvases each template declares ` +
     `(of ${CANVAS_IDS.length}: ${CANVAS_IDS.join(", ")})`;
 
